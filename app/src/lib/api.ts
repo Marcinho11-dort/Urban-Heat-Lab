@@ -827,8 +827,120 @@ async function jsonReq<T>(url: string, init?: RequestInit): Promise<T> {
   return r.json() as Promise<T>
 }
 
+type StaticDataset = {
+  schema?: string
+  version: string
+  title: string
+  status: 'demo' | 'real'
+  disclosure?: string
+  country: PasturesIndexResponse['country']
+  months: string[]
+  default_month_index: number
+  livestock_profiles: Record<LivestockType, LivestockProfile>
+  method: PasturesIndexResponse['method']
+  sources: PasturesIndexResponse['sources']
+  pastures: Array<Record<string, any>>
+}
+
+let staticDatasetPromise: Promise<StaticDataset> | null = null
+
+function staticDataset(): Promise<StaticDataset> {
+  if (!staticDatasetPromise) {
+    const base = (import.meta.env.BASE_URL || '/').replace(/\/$/, '')
+    staticDatasetPromise = fetch(`${base}/data/pastures_uzbekistan.json`).then(async r => {
+      if (!r.ok) throw new Error(`Static dataset unavailable: HTTP ${r.status}`)
+      return r.json() as Promise<StaticDataset>
+    })
+  }
+  return staticDatasetPromise
+}
+
+async function staticIndex(month: number | undefined): Promise<PasturesIndexResponse> {
+  const ds = await staticDataset()
+  const monthIndex = Math.max(0, Math.min(11, month ?? ds.default_month_index ?? 4))
+  return {
+    ok: true,
+    version: ds.version,
+    status: ds.status,
+    title: ds.title,
+    disclosure: ds.disclosure ?? '',
+    country: ds.country,
+    months: ds.months,
+    month_index: monthIndex,
+    month_label: ds.months[monthIndex],
+    livestock_profiles: ds.livestock_profiles,
+    method: ds.method,
+    sources: ds.sources,
+    pastures: ds.pastures.map(p => ({
+      ...p,
+      ndvi: Number(p.ndvi_by_month?.[monthIndex] ?? 0),
+      ndvi_by_month: p.ndvi_by_month,
+      nearest_water: null,
+      nearest_dry_water: null,
+      water_availability_status: 'no_data',
+      provenance: { ndvi_curve_is_synthesized: true },
+    })) as unknown as PastureSummary[],
+  }
+}
+
+async function staticGeo(month: number | undefined): Promise<PastureGeoResponse> {
+  const ds = await staticDataset()
+  const monthIndex = Math.max(0, Math.min(11, month ?? ds.default_month_index ?? 4))
+  const pastureFeatures: GeoJSON.Feature[] = ds.pastures.map(p => ({
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: p.center },
+    properties: {
+      id: p.id,
+      name: p.name,
+      province: p.province,
+      biome: p.biome,
+      ndvi: Number(p.ndvi_by_month?.[monthIndex] ?? 0),
+    },
+  }))
+  const paddockFeatures: GeoJSON.Feature[] = ds.pastures.flatMap(p =>
+    (p.paddocks ?? []).map((pad: Record<string, any>) => ({
+      type: 'Feature',
+      geometry: { type: 'Polygon', coordinates: [pad.geometry] },
+      properties: { id: pad.id, pasture_id: p.id, name: pad.name, ndvi: Number(pad.ndvi_by_month?.[monthIndex] ?? 0) },
+    })),
+  )
+  const waterFeatures: GeoJSON.Feature[] = ds.pastures.flatMap(p =>
+    (p.waters ?? []).map((w: Record<string, any>) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: w.coordinates },
+      properties: { ...w, pasture_id: p.id },
+    })),
+  )
+  return {
+    dataset_version: ds.version,
+    month_index: monthIndex,
+    month_label: ds.months[monthIndex],
+    country_border: {
+      type: 'FeatureCollection',
+      features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: ds.country.border_ring }, properties: {} }],
+    },
+    pastures: { type: 'FeatureCollection', features: pastureFeatures },
+    paddocks: { type: 'FeatureCollection', features: paddockFeatures },
+    rotation_routes: { type: 'FeatureCollection', features: [] },
+    waters: { type: 'FeatureCollection', features: waterFeatures },
+  }
+}
+
+async function staticHealth(): Promise<HealthInfo> {
+  const ds = await staticDataset()
+  return {
+    ok: true,
+    app: 'AgroPulse Uzbekistan',
+    dataset_version: ds.version,
+    dataset_status: ds.status,
+    pasture_count: ds.pastures.length,
+    llm: { provider: 'static', model: 'offline-dataset', is_test_double: true, configured: false, key_slot: 'none' },
+    tts: { provider: 'static', voice: 'none' },
+  } as HealthInfo
+}
+
 export const api = {
-  health: () => jsonReq<HealthInfo>('/api/health'),
+  health: () => jsonReq<HealthInfo>('/api/health').catch(() => staticHealth()),
   verifyAiHealth: (probe = true) =>
     jsonReq<HealthInfo>(`/api/health/verify-ai?probe=${probe ? 'true' : 'false'}`, { method: 'POST' }),
   adminAuthStatus: () => jsonReq<AdminAuthStatus>('/api/admin/auth-status'),
@@ -839,9 +951,9 @@ export const api = {
       body: JSON.stringify({ token }),
     }),
   pastures: (month?: number, signal?: AbortSignal) =>
-    jsonReq<PasturesIndexResponse>(`/api/pastures${month !== undefined ? `?month=${month}` : ''}`, { signal }),
+    jsonReq<PasturesIndexResponse>(`/api/pastures${month !== undefined ? `?month=${month}` : ''}`, { signal }).catch(() => staticIndex(month)),
   geo: (month?: number, signal?: AbortSignal) =>
-    jsonReq<PastureGeoResponse>(`/api/pastures/geo${month !== undefined ? `?month=${month}` : ''}`, { signal }),
+    jsonReq<PastureGeoResponse>(`/api/pastures/geo${month !== undefined ? `?month=${month}` : ''}`, { signal }).catch(() => staticGeo(month)),
   pasture: (id: string, month?: number, signal?: AbortSignal) =>
     jsonReq<PastureSnapshot>(`/api/pastures/${encodeURIComponent(id)}${month !== undefined ? `?month=${month}` : ''}`, { signal }),
   soilWeather: (id: string, signal?: AbortSignal) =>
