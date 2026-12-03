@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { Route, Routes, useLocation, useNavigationType } from 'react-router-dom'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import './motion.css'
@@ -9,6 +9,7 @@ import { NavBar } from './components/NavBar'
 import { RouteTelemetryLoader } from './components/RouteTelemetryLoader'
 import { AuthProvider, useAuth } from './lib/auth'
 import { AssistantProvider } from './lib/chat'
+import { asset } from './lib/asset'
 import { PrefsProvider, usePrefs } from './lib/prefs'
 import { AppProvider, useApp } from './lib/store'
 import { HomePage } from './pages/HomePage'
@@ -36,6 +37,8 @@ function AgroPulseShell() {
   const location = useLocation()
   const navigationType = useNavigationType()
   const [introDone, setIntroDone] = useState(false)
+  const introAudioRef = useRef<HTMLAudioElement | null>(null)
+  const introVoicePlayedRef = useRef(false)
   const [tourActive, setTourActive] = useState(false)
   const [tourLocked, setTourLocked] = useState(false)
   const [sidebarPinned, setSidebarPinned] = useState(() => {
@@ -58,7 +61,15 @@ function AgroPulseShell() {
       return next
     })
   }, [])
-  const handleIntroDone = useCallback(() => setIntroDone(true), [])
+  const handleIntroDone = useCallback(() => {
+    setIntroDone(true)
+    if (introVoicePlayedRef.current) return
+    introVoicePlayedRef.current = true
+    const audio = new Audio(asset('/audio/nura/intro.mp3'))
+    audio.volume = 0.9
+    introAudioRef.current = audio
+    void audio.play().catch(() => {})
+  }, [])
   const handleTourClose = useCallback(() => {
     setTourActive(false)
     setTourLocked(false)
