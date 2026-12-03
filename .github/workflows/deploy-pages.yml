@@ -33,10 +33,10 @@ jobs:
         working-directory: app
         run: npm ci
 
-      - name: Build (base /hacakton/, API from repo variable)
+      - name: Build (base /Urban-Heat-Lab/, API from repo variable)
         working-directory: app
         env:
-          VITE_BASE: /hacakton/
+          VITE_BASE: /Urban-Heat-Lab/
           # Repository variable wins; the Render service is the default so the link works out of the box.
           VITE_API_BASE: ${{ vars.VITE_API_BASE || 'https://agropulse-uz-api.onrender.com' }}
         run: npm run build

@@ -1,7 +1,7 @@
 /**
  * Resolve a public-asset path against the deployment base.
  *
- * The app can be hosted from a sub-path (GitHub Pages project sites live under `/hacakton/`),
+ * The app can be hosted from a sub-path (GitHub Pages project sites live under `/Urban-Heat-Lab/`),
  * while the API returns root-relative asset paths such as `/panoramas/zaamin_alpine_360.jpg`.
  * Joining them with `BASE_URL` keeps one set of data working in dev (`/`) and on Pages.
  */
