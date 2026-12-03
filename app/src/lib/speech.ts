@@ -141,46 +141,49 @@ class SpeechController {
     const gen = this.gen
     const targetLang = (lang || this.defaultLang || 'en').slice(0, 2)
     const targetProvider = provider || this.defaultProvider || 'edge'
-    const blob = fetch(API + '/api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: this.ctrl.signal,
-      body: JSON.stringify({
-        text,
-        scope,
-        request_id: requestId,
-        dataset_version: datasetVersion,
-        lang: targetLang,
-        provider: targetProvider,
-      }),
-    }).then(async r => {
-      if (!r.ok) {
-        let m = r.statusText
-        let code = `http_${r.status}`
-        try {
-          const b = await r.json()
-          const det = b?.detail ?? b
-          code = String(det?.error ?? code)
-          m = String(det?.message ?? b?.message ?? m)
-        } catch {
-          /* keep */
-        }
-        const err = new Error(m) as Error & { code?: string }
-        err.code = code
-        throw err
-      }
-      this.provider = r.headers.get('X-TTS-Provider') ?? this.provider
-      this.voice = r.headers.get('X-TTS-Voice') ?? this.voice
-      const out = await r.blob()
-      if (!out.size) throw new Error('TTS returned empty audio stream.')
-      return out
-    }).catch(e => {
-      if (gen === this.gen && (e as Error).name !== 'AbortError') {
-        this.errorCode = (e as { code?: string }).code ?? null
-        this.error = null
-      }
-      return null
-    })
+    const hostedOnPages = (import.meta.env.BASE_URL || '/') !== '/'
+    const blob = hostedOnPages
+      ? Promise.resolve<Blob | null>(null)
+      : fetch(API + '/api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: this.ctrl.signal,
+          body: JSON.stringify({
+            text,
+            scope,
+            request_id: requestId,
+            dataset_version: datasetVersion,
+            lang: targetLang,
+            provider: targetProvider,
+          }),
+        }).then(async r => {
+          if (!r.ok) {
+            let m = r.statusText
+            let code = `http_${r.status}`
+            try {
+              const b = await r.json()
+              const det = b?.detail ?? b
+              code = String(det?.error ?? code)
+              m = String(det?.message ?? b?.message ?? m)
+            } catch {
+              /* keep */
+            }
+            const err = new Error(m) as Error & { code?: string }
+            err.code = code
+            throw err
+          }
+          this.provider = r.headers.get('X-TTS-Provider') ?? this.provider
+          this.voice = r.headers.get('X-TTS-Voice') ?? this.voice
+          const out = await r.blob()
+          if (!out.size) throw new Error('TTS returned empty audio stream.')
+          return out
+        }).catch(e => {
+          if (gen === this.gen && (e as Error).name !== 'AbortError') {
+            this.errorCode = (e as { code?: string }).code ?? null
+            this.error = null
+          }
+          return null
+        })
     this.queue.push({ text, blob, gen, lang: targetLang })
     if (this.state !== 'speaking') this.set('loading')
     void this.pump()
