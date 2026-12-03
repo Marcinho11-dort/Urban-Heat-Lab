@@ -3,7 +3,7 @@ import { API } from './api'
 export type SpeechState = 'idle' | 'loading' | 'speaking' | 'error'
 type Listener = () => void
 
-interface Item { text: string; blob: Promise<Blob | null>; gen: number }
+interface Item { text: string; blob: Promise<Blob | null>; gen: number; lang: string }
 
 /** Sentence-queued speech playback with real pause/resume, synchronous interruption, mute, volume and audio RMS meter. */
 class SpeechController {
@@ -35,6 +35,21 @@ class SpeechController {
   onFirstAudio?: (ms: number) => void
   private t0 = 0
   private firstReported = true
+
+  private speakWithBrowser(text: string, lang: string): Promise<void> {
+    return new Promise(resolve => {
+      if (!('speechSynthesis' in window)) {
+        resolve()
+        return
+      }
+      const utterance = new SpeechSynthesisUtterance(text)
+      utterance.lang = lang === 'uz' ? 'uz-UZ' : lang === 'ru' ? 'ru-RU' : 'en-US'
+      utterance.rate = 1
+      utterance.onend = () => resolve()
+      utterance.onerror = () => resolve()
+      window.speechSynthesis.speak(utterance)
+    })
+  }
 
   subscribe(fn: Listener) { this.listeners.add(fn); return () => { this.listeners.delete(fn) } }
   private emit() { this.listeners.forEach(l => l()) }
@@ -162,12 +177,11 @@ class SpeechController {
     }).catch(e => {
       if (gen === this.gen && (e as Error).name !== 'AbortError') {
         this.errorCode = (e as { code?: string }).code ?? null
-        this.error = `Voice unavailable: ${(e as Error).message}`
-        this.set('error')
+        this.error = null
       }
       return null
     })
-    this.queue.push({ text, blob, gen })
+    this.queue.push({ text, blob, gen, lang: targetLang })
     if (this.state !== 'speaking') this.set('loading')
     void this.pump()
   }
@@ -186,7 +200,18 @@ class SpeechController {
         if (myGen !== this.gen) continue
         const data = await item.blob
         if (myGen !== this.gen) continue
-        if (!data || !this.audio) continue
+        if (!data) {
+          if (myGen === this.gen) {
+            this.error = null
+            this.provider = 'browser'
+            this.voice = `WebSpeech (${item.lang})`
+            this.set('speaking')
+            await this.speakWithBrowser(item.text, item.lang)
+            this.spokenCount++
+          }
+          continue
+        }
+        if (!this.audio) continue
         this.error = null
         const url = URL.createObjectURL(data)
         this.audio.src = url
@@ -239,6 +264,13 @@ class SpeechController {
     this.queue.length = 0
     this.ctrl.abort()
     this.ctrl = new AbortController()
+    if ('speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel()
+      } catch {
+        // ignore
+      }
+    }
     if (this.audio) { this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load() }
     this.currentCaption = ''
     this.error = null
