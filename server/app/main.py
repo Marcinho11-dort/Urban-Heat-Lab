@@ -36,6 +36,7 @@ app = FastAPI(title="AgroPulse Uzbekistan API", version="2.0.0", lifespan=lifesp
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cfg.CORS_ORIGINS,
+    allow_origin_regex=r"https://.*\.github\.io",
     allow_methods=["*"],
     allow_headers=["*"],
     expose_headers=["X-TTS-Cached", "X-TTS-Chars", "X-TTS-Provider", "X-TTS-Voice"],

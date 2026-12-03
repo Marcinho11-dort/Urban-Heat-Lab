@@ -1,4 +1,6 @@
-export const API = (import.meta.env.VITE_API_BASE as string | undefined) ?? ''
+export const API =
+  (import.meta.env.VITE_API_BASE as string | undefined)?.replace(/\/$/, '') ||
+  'https://agropulse-uz-api.onrender.com'
 
 export type RoleMode = 'pastoralist' | 'ministry'
 export type LivestockType = 'sheep_goat' | 'cattle' | 'horse'

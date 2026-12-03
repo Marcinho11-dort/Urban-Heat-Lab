@@ -47,7 +47,15 @@ class Config:
     PLANTNET_API_KEY = _f("PLANTNET_API_KEY")
     # --- Owner / server ---
     OWNER_TOKEN = _f("OWNER_TOKEN")                       # empty => owner endpoints loopback-only
-    CORS_ORIGINS = [o for o in _f("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o]
+    CORS_ORIGINS = [
+        o
+        for o in _f(
+            "CORS_ORIGINS",
+            "http://localhost:5173,http://127.0.0.1:5173,"
+            "https://marcinho11-dort.github.io,https://stich101.github.io",
+        ).split(",")
+        if o
+    ]
     STORAGE = ROOT / "storage"
 
 
